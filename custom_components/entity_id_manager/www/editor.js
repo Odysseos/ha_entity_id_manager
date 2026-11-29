@@ -99,6 +99,8 @@ Object.assign(WORDS.ru, {
   conflictWith: "Совпадает с",
   occupiedBy: "ID занят",
   copyId: "Скопировать текущий ID",
+  copyAreaId: "Скопировать сегмент ID",
+  copyDeviceId: "Скопировать префикс ID",
   copiedId: "Скопировано: ",
   copyFailed: "Не удалось скопировать в буфер. Выделите и скопируйте ID вручную: ",
   openCard: "Открыть карточку",
@@ -110,6 +112,8 @@ Object.assign(WORDS.en, {
   conflictWith: "Conflicts with",
   occupiedBy: "ID occupied",
   copyId: "Copy current ID",
+  copyAreaId: "Copy ID segment",
+  copyDeviceId: "Copy ID prefix",
   copiedId: "Copied: ",
   copyFailed: "Could not copy to the clipboard. Select and copy this ID manually: ",
   openCard: "Open details",
@@ -264,6 +268,16 @@ export class DraftStore {
   defaultSegment(key, id) {
     const object = this.byId[key].get(id);
     return object?.default_segment ?? (key === "entities" ? object?.default_segments?.suffix : "") ?? "";
+  }
+  copyValue(key, id) {
+    const object = this.byId[key]?.get(id);
+    if (!object) return "";
+    if (key === "entities") return object.entity_id || "";
+    const own = this.value(key, id) || this.defaultSegment(key, id);
+    if (!SEGMENT.test(own)) return "";
+    if (key === "areas" || !object.area_id) return own;
+    const area = this.value("areas", object.area_id) || this.defaultSegment("areas", object.area_id);
+    return SEGMENT.test(area) ? `${area}_${own}` : "";
   }
   currentIdSegment(id) {
     const object = this.byId.entities.get(id);
@@ -1492,15 +1506,14 @@ export class IDManagerPanel extends (globalThis.HTMLElement || class {}) {
     }
   }
   async copyCurrentId() {
-    const store = this.store, id = this.selected.entities;
-    const object = store?.byId.entities.get(id);
-    if (this.kind !== "entities" || !object?.entity_id) return;
-    const value = object.entity_id;
+    const store = this.store, key = this.kind, id = this.selected[key];
+    const value = store?.copyValue(key, id);
+    if (!value) return;
     this.clearCopyFeedback();
     const request = this.copyRequest;
     const copied = await writeClipboard(value, this.shadowRoot.querySelector("#editor-dialog"));
-    if (this.store !== store || this.kind !== "entities" || this.selected.entities !== id ||
-        this.copyRequest !== request || object.entity_id !== value) return;
+    if (this.store !== store || this.kind !== key || this.selected[key] !== id ||
+        this.copyRequest !== request || store.copyValue(key, id) !== value) return;
     const status = this.shadowRoot.querySelector("#copy-status");
     status.textContent = `${copied ? this.words.copiedId : this.words.copyFailed}${value}`;
     status.hidden = false;
@@ -1508,10 +1521,12 @@ export class IDManagerPanel extends (globalThis.HTMLElement || class {}) {
   refresh({ tree = true } = {}) {
     if (!this.store) return;
     const copySelection = `${this.kind}:${this.selected[this.kind] || ""}`;
-    if (this.copyStore !== this.store || this.copySelection !== copySelection) {
+    const copyText = this.store.copyValue(this.kind, this.selected[this.kind]);
+    if (this.copyStore !== this.store || this.copySelection !== copySelection || this.copyText !== copyText) {
       this.clearCopyFeedback();
       this.copyStore = this.store;
       this.copySelection = copySelection;
+      this.copyText = copyText;
     }
     this.scheduleCheck();
     this.scheduleOmitSuggestion();
@@ -1613,8 +1628,10 @@ export class IDManagerPanel extends (globalThis.HTMLElement || class {}) {
       q("#filter-scope").disabled =
         this.busy || this.checking || Boolean(this.checkError) || !scopedCount;
     }
-    q("#copy-id").hidden = this.kind !== "entities" || !current?.entity_id;
-    q("#copy-id").textContent = w.copyId;
+    q("#copy-id").hidden = !current;
+    q("#copy-id").disabled = this.busy || !copyText;
+    q("#copy-id").textContent = this.kind === "areas" ? w.copyAreaId : this.kind === "devices" ? w.copyDeviceId : w.copyId;
+    q("#copy-id").title = copyText;
     q("#count").textContent = `${w.changed}: ${this.store.count}`;
     q("#validation").textContent = this.store.valid ? "" : w.invalid;
     q("#confirm").disabled =
@@ -1627,9 +1644,14 @@ export class IDManagerPanel extends (globalThis.HTMLElement || class {}) {
     q("#omit-label").hidden = this.kind !== "entities";
     q("#omit-segment").checked = this.kind === "entities" && this.store.value(this.kind, id) === "-";
     q("#omit-segment").disabled = this.busy || !id;
-    const target = this.kind === "entities" ? this.store.entityTarget(current) : "";
+    const target = this.kind === "entities" ? this.store.entityTarget(current) : copyText;
+    const targetLabel = this.kind === "areas"
+      ? (this.words === WORDS.ru ? "Сегмент ID" : "ID segment")
+      : this.kind === "devices"
+        ? (this.words === WORDS.ru ? "Префикс ID" : "ID prefix")
+        : (this.words === WORDS.ru ? "Итоговый ID" : "Resulting ID");
     q("#target-id").hidden = !target;
-    q("#target-id").textContent = target ? `${this.words === WORDS.ru ? "Итоговый ID" : "Resulting ID"}: ${target}` : "";
+    q("#target-id").textContent = target ? `${targetLabel}: ${target}` : "";
     q("#segment").disabled = this.busy || !id;
     q("#object").disabled = this.busy || !id;
     q("#clear").disabled = this.busy || !id || !this.store.value(this.kind, id);

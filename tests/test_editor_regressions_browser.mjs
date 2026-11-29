@@ -21,7 +21,7 @@ async function fixture(autoOpen = false) {
       return route.fulfill({ contentType: "text/javascript", body: source });
     return route.fulfill({ contentType: "text/html", body: `<!doctype html><html lang="ru"><body style="margin:0;--primary-text-color:#222;--primary-color:#009fbd;--secondary-text-color:#606060;--error-color:#ff0000"><entity-id-manager-panel></entity-id-manager-panel><script type="module">
       import '/editor.js';
-      const objects={areas:[{id:'room',name:'Room'}],devices:[{id:'device',name:'Device',area_id:'room'}],entities:[]};
+      const objects={areas:[{id:'room',name:'Room',default_segment:'room_default'}],devices:[{id:'device',name:'Device',area_id:'room',default_segment:'device_default'}],entities:[]};
       const mappings={areas:{room:'room'},devices:{device:'device'},entities:{}};
       for(let i=0;i<60;i++) {
         objects.entities.push({id:'primary'+i,name:'A '+String(i).padStart(3,'0'),entity_id:'light.primary_'+i,area_id:'room',device_id:'device'});
@@ -45,9 +45,9 @@ async function fixture(autoOpen = false) {
   await page.goto(`https://editor.test/${autoOpen ? '?config_entry=manager' : ''}`);
   const panel = page.locator('entity-id-manager-panel');
   const q = selector => page.locator(`entity-id-manager-panel ${selector}`);
-  const select = async id => {
-    await panel.evaluate((p, id) => p.revealTreeObject('entities', id), id);
-    await q(`.tree-select[data-object-id="${id}"]`).click();
+  const select = async (id, kind = 'entities') => {
+    await panel.evaluate((p, {id, kind}) => p.revealTreeObject(kind, id), {id, kind});
+    await q(`.tree-select[data-kind-id="${kind}"][data-object-id="${id}"]`).click();
   };
   if (!autoOpen) await q('#open').click();
   await q('#editor-dialog').waitFor({ state: 'visible' });
@@ -76,6 +76,56 @@ await test('Each click copies the current ID, including fallback after a previou
     await q('#copy-id').click();
     assert.equal(await page.evaluate(() => window.readClipboard()), 'sensor.first');
   } finally { await close(); }
+});
+
+await test('Copy zone segments and device prefixes with drafts, defaults and neutral feedback', async () => {
+  const {page, q, select, close} = await fixture();
+  try {
+    await select('room', 'areas');
+    assert.equal(await q('#copy-id').isVisible(), true);
+    assert.match(await q('#copy-id').textContent(), /Скопировать сегмент ID/);
+    await q('#copy-id').click();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'room');
+    await q('#segment').fill('bathroom');
+    assert.equal(await q('#copy-status').isVisible(), false);
+    await q('#copy-id').click();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'bathroom');
+    await select('device', 'devices');
+    assert.equal(await q('#copy-status').isVisible(), false);
+    assert.match(await q('#copy-id').textContent(), /Скопировать префикс ID/);
+    await q('#segment').fill('multisensor');
+    await q('#copy-id').click();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'bathroom_multisensor');
+    assert.equal(await q('#copy-status').evaluate(el => getComputedStyle(el).color), 'rgb(96, 96, 96)');
+    await q('#segment').fill('invalid value');
+    assert.equal(await q('#copy-id').isDisabled(), true);
+    assert.equal(await q('#copy-status').isVisible(), false);
+    await q('#clear').click();
+    await page.evaluate(() => Object.defineProperty(navigator.clipboard, 'writeText', {configurable:true,value:async()=>{throw new Error('denied');}}));
+    await q('#copy-id').click();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'bathroom_device_default');
+    await select('room', 'areas');
+    await q('#clear').click();
+    await q('#copy-id').click();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'room_default');
+    await select('first');
+    assert.equal(await q('#copy-status').isVisible(), false);
+    await q('#copy-id').click();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'sensor.first');
+  } finally {await close();}
+});
+
+await test('Delayed prefix copy cannot show stale feedback after a parent segment changes', async () => {
+  const {page, panel, q, select, close} = await fixture();
+  try {
+    await select('device', 'devices');
+    await page.evaluate(() => Object.defineProperty(navigator.clipboard, 'writeText', {configurable:true,value:()=>new Promise(resolve=>{window.finishCopy=resolve;})}));
+    await q('#copy-id').click();
+    await panel.evaluate(p => p.store.set('areas', 'room', 'changed_room'));
+    await page.evaluate(() => window.finishCopy());
+    await panel.evaluate(() => new Promise(requestAnimationFrame));
+    assert.equal(await q('#copy-status').isVisible(), false);
+  } finally {await close();}
 });
 
 await test('Copy feedback is neutral, clears on selection, and cannot return from a delayed request', async () => {

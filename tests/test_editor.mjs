@@ -452,3 +452,35 @@ resultTree.update({query:'no-match',conflictOnly:false,conflicts:{},scope:null})
 assert.equal(resultTree.adjacentObject(undefined,1),null);
 resultTree.destroy();
 console.log('Search results: configured/omitted matches, ancestor exclusion, draft/conflict filters and boundaries: passed');
+
+const clipboardStore = new DraftStore({
+  revision: 'clipboard',
+  mappings: {areas: {a: 'bathroom'}, devices: {d: 'multisensor'}, entities: {e: '-'}},
+  objects: {
+    areas: [{id: 'a', name: 'Ванная', default_segment: 'vannaia'}],
+    devices: [{id: 'd', name: 'Сенсор', area_id: 'a', default_segment: 'sensor'},
+      {id: 'standalone', name: 'Standalone', area_id: null, default_segment: 'standalone'}],
+    entities: [{id: 'e', name: 'Humidity', entity_id: 'sensor.old_humidity', area_id: 'a', device_id: 'd'}],
+  },
+});
+assert.equal(clipboardStore.copyValue('areas', 'a'), 'bathroom');
+assert.equal(clipboardStore.copyValue('devices', 'd'), 'bathroom_multisensor');
+assert.equal(clipboardStore.copyValue('devices', 'standalone'), 'standalone');
+assert.equal(clipboardStore.copyValue('entities', 'e'), 'sensor.old_humidity');
+clipboardStore.set('areas', 'a', 'bath');
+clipboardStore.set('devices', 'd', 'multi');
+assert.equal(clipboardStore.copyValue('devices', 'd'), 'bath_multi');
+clipboardStore.set('areas', 'a', '');
+clipboardStore.set('devices', 'd', '');
+assert.equal(clipboardStore.copyValue('areas', 'a'), 'vannaia');
+assert.equal(clipboardStore.copyValue('devices', 'd'), 'vannaia_sensor');
+clipboardStore.set('areas', 'a', 'invalid space');
+assert.equal(clipboardStore.copyValue('areas', 'a'), '');
+assert.equal(clipboardStore.copyValue('devices', 'd'), '');
+clipboardStore.set('areas', 'a', 'bathroom');
+clipboardStore.set('devices', 'd', '123');
+assert.equal(clipboardStore.copyValue('devices', 'd'), '');
+assert.equal(clipboardStore.copyValue('devices', 'missing'), '');
+assert.equal(clipboardStore.copyValue('areas', 'missing'), '');
+assert.equal(clipboardStore.copyValue('entities', 'e'), 'sensor.old_humidity');
+console.log('Clipboard values: zone segments, device prefixes, drafts, defaults and current entity IDs: passed');

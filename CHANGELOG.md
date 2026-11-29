@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.10
+
+- Copy an area's effective ID segment and a device's area/device ID prefix from the editor, using drafts and default substitutions without saving or renaming.
+- Show the copied value before the action; disable copying invalid segments and handle devices without an area.
+- Keep entity copying tied to the existing full entity_id. Clear feedback on value/selection changes and ignore delayed clipboard responses for outdated prefixes.
+- Cover actual clipboard contents, fallback copying, neutral feedback, defaults and delayed completions in browser regressions.
+
 ## 0.15.9
 
 - Stop creating a text entity for every saved area, device and entity segment.

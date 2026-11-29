@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.8
+
+- Explicitly clear a nonempty search on Escape and update the tree without closing the editor or losing drafts, independently of the browser's native search behavior.
+- Preserve normal dialog cancellation when the search is already empty. Navigation buttons and their behavior are unchanged from 0.15.7.
+
 ## 0.15.7
 
 - Navigate every matching object while searching, including configured and explicitly omitted segments, respecting the current filter and skipping context-only ancestors.

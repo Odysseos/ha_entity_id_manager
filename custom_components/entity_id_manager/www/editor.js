@@ -779,6 +779,13 @@ export class IDManagerPanel extends (globalThis.HTMLElement || class {}) {
     q("#preview-apply").onclick = () => this.applyPreview();
     q("#object-search").oninput = () => this.renderOptions();
     q("#object-search").onkeydown = (event) => {
+      if (event.key === "Escape" && event.target.value && !event.isComposing) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.target.value = "";
+        this.renderOptions();
+        return;
+      }
       if (event.key !== "Enter" || event.isComposing) return;
       event.preventDefault();
       this.navigateObject(event.shiftKey ? -1 : 1, {keepSearchFocus: true});

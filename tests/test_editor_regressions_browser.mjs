@@ -179,3 +179,29 @@ await test('Search navigates configured and explicitly omitted matches, keeps se
     assert.equal(await panel.evaluate(p=>p.selected[p.kind]), 'configured58');
   } finally { await close(); }
 });
+
+for (const inputType of ['search','text']) await test(`Escape clears search without closing the editor or losing drafts (${inputType})`, async () => {
+  const { page, q, panel, select, close } = await fixture();
+  try {
+    // Text input exercises browsers without native Escape-to-clear behavior.
+    await q('#object-search').evaluate((el,type)=>{el.type=type;},inputType);
+    await select('second');
+    await q('#segment').fill('draft_second');
+    await q('#object-search').fill('sensor.configured');
+    assert.equal(await panel.evaluate(p=>p.treeModel.query),'sensor.configured');
+    await page.keyboard.press('Escape');
+    assert.equal(await q('#editor-dialog').isVisible(),true,'Clearing a search must not close the editor');
+    assert.equal(await q('#object-search').inputValue(),'');
+    assert.equal(await panel.evaluate(p=>p.treeModel.query),'');
+    assert.equal(await panel.evaluate(p=>p.store.value('entities','second')),'draft_second');
+    assert.equal(await panel.evaluate(p=>p.selected[p.kind]),'second');
+    assert.equal(await q('#object-search').evaluate(el=>el.getRootNode().activeElement===el),true);
+    assert.match(await q('#missing-next').textContent(),/без сегмента/);
+    await q('#object-search').fill('no-such-result');
+    await page.keyboard.press('Escape');
+    assert.equal(await q('#editor-dialog').isVisible(),true);
+    assert.equal(await panel.evaluate(p=>p.treeModel.query),'');
+    await page.keyboard.press('Escape');
+    assert.equal(await q('#editor-dialog').isVisible(),false,'Escape with an already empty search keeps normal dialog cancellation');
+  } finally { await close(); }
+});

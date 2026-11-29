@@ -7,7 +7,7 @@ const source = await readFile(
   ),
   "utf8",
 );
-const { DraftStore, IDManagerPanel, buildTree, TreeModel } = await import(
+const { DraftStore, IDManagerPanel, buildTree, TreeModel, PreviewTreeModel } = await import(
   `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`
 );
 const snapshot = {
@@ -484,3 +484,50 @@ assert.equal(clipboardStore.copyValue('devices', 'missing'), '');
 assert.equal(clipboardStore.copyValue('areas', 'missing'), '');
 assert.equal(clipboardStore.copyValue('entities', 'e'), 'sensor.old_humidity');
 console.log('Clipboard values: zone segments, device prefixes, drafts, defaults and current entity IDs: passed');
+
+const previewObjects = {
+  areas: [{id:'z',name:'Ясная'}, {id:'a',name:'Альфа'}, {id:'unused',name:'Лишняя'}],
+  devices: [{id:'d',name:'Сенсор',area_id:'z'}, {id:'unused',name:'Лишний',area_id:'unused'}],
+  entities: [
+    {id:'temperature',name:'Температура',entity_id:'sensor.a',area_id:'a',device_id:'d'},
+    {id:'humidity',name:'Влажность',entity_id:'sensor.z',area_id:'a',device_id:'d'},
+    {id:'direct',name:'Напрямую',entity_id:'sensor.direct',area_id:'z'},
+    {id:'orphan',name:'Без зоны',entity_id:'sensor.orphan'},
+    {id:'unused',name:'Лишняя сущность',entity_id:'sensor.unused',area_id:'unused',device_id:'unused'},
+  ],
+};
+const previewChanges = [
+  {registry_id:'temperature',old:'sensor.a',new:'sensor.temperature',conflict:''},
+  {registry_id:'humidity',old:'sensor.z',new:'sensor.humidity',conflict:''},
+  {registry_id:'direct',old:'sensor.direct',new:'sensor.conflict',conflict:'occupied'},
+  {registry_id:'orphan',old:'sensor.orphan',new:'sensor.free',conflict:''},
+];
+const preview = new PreviewTreeModel(previewObjects, previewChanges);
+assert.deepEqual(preview.roots.map(node=>node.object?.id || 'no-area'),['a','z','no-area']);
+assert.deepEqual(preview.orderedRows.map(row=>row.registry_id),['humidity','temperature','direct','orphan']);
+assert.equal(preview.nodes.has('areas:unused'),false);
+assert.equal(preview.nodes.has('devices:unused@areas:unused'),false);
+assert.equal(preview.nodes.has('devices:d@areas:z'),false,'Empty duplicate device branch is pruned');
+assert.deepEqual(preview.stats(),{total:4,available:3,conflicts:1,selected:0});
+preview.select('areas:a',true);
+assert.deepEqual(preview.selectedRows().map(row=>row.registry_id),['humidity','temperature']);
+assert.equal(preview.nodes.get('areas:a').selected,2);
+preview.select('entities:humidity',false);
+assert.equal(preview.nodes.get('areas:a').selected,1);
+preview.toggle('areas:a');
+assert.equal(preview.rows.some(row=>row.key==='entities:temperature'),false);
+assert.deepEqual(preview.selectedRows().map(row=>row.registry_id),['temperature']);
+preview.select(null,true);
+assert.deepEqual(preview.stats(),{total:4,available:3,conflicts:1,selected:3});
+assert.equal(preview.selected.has('direct'),false);
+preview.select('entities:direct',true);
+assert.equal(preview.selected.has('direct'),false);
+preview.select(null,false);
+assert.equal(preview.stats().selected,0);
+preview.reveal('entities:humidity');
+assert.equal(preview.rows.some(row=>row.key==='entities:humidity'),true);
+const missingPreview = new PreviewTreeModel({areas:[],devices:[],entities:[]}, [
+  {registry_id:'missing',old:'sensor.missing',new:'sensor.next',conflict:''},
+]);
+assert.deepEqual(missingPreview.orderedRows.map(row=>row.registry_id),['missing']);
+console.log('Preview tree: shared hierarchy/order, ancestor pruning, branch selection, conflicts and collapse persistence: passed');

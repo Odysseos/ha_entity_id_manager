@@ -81,7 +81,7 @@ try {
   assert.deepEqual(initialSelection, {kind: 'areas', id: 'b'});
   assert.equal(await q('.tree-select[data-kind-id="areas"][data-object-id="b"]').evaluate(node => node.closest('[role="treeitem"]').getAttribute('aria-selected')), 'true');
   assert.equal(await q(".tabs").count(), 0);
-  assert.equal(await q('[role="tree"]').count(), 1);
+  assert.equal(await q('#editor-dialog [role="tree"]').count(), 1);
   assert.equal(await q('#missing-prev').isDisabled(), true);
   await q('#missing-next').click();
   assert.equal(await page.locator('entity-id-manager-panel').evaluate(panel => panel.selected[panel.kind]), 'e');
@@ -292,13 +292,13 @@ try {
 
   assert.match(await q('#preview-summary').textContent(), /К переименованию: 3 · Доступно: 2 · Конфликты: 1/);
   await q('#preview-select-all').check();
-  assert.equal(await q('#preview-rows input:checked').count(), 2);
+  assert.equal(await q('#preview-rows input[data-preview-entity]:checked').count(), 2);
   assert.equal(await q('#preview-rows input[value="blocked"]').isChecked(), false);
   assert.equal(await q('#preview-apply').textContent(), 'Применить (2)');
   await q('#preview-rows input[value="valid2"]').uncheck();
   assert.equal(await q('#preview-select-all').evaluate(node => node.indeterminate), true);
   await q('#preview-select-none').click();
-  assert.equal(await q('#preview-rows input:checked').count(), 0);
+  assert.equal(await q('#preview-rows input[data-preview-entity]:checked').count(), 0);
   assert.equal(await q('#preview-apply').isDisabled(), true);
 
   await q('#preview-rows input[value="valid"]').check();

@@ -423,6 +423,102 @@ export function buildTree(objects) {
   return roots;
 }
 
+export class PreviewTreeModel {
+  constructor(objects, changes) {
+    const renames = new Map(changes.map(row => [row.registry_id, row]));
+    const entities = new Map(objects.entities.map(object => [object.id, object]));
+    const candidates = [...renames.values()].map(row => entities.get(row.registry_id) || {
+      id: row.registry_id, name: row.old, entity_id: row.old,
+    });
+    const deviceIds = new Set(candidates.map(object => object.device_id));
+    const devices = objects.devices.filter(object => deviceIds.has(object.id));
+    const areaIds = new Set([...candidates, ...devices].map(object => object.area_id));
+    const prune = nodes => nodes.flatMap(node => {
+      node.children = prune(node.children);
+      return node.kind === "entities" || node.children.length ? [node] : [];
+    });
+    this.roots = prune(buildTree({
+      areas: objects.areas.filter(object => areaIds.has(object.id)), devices, entities: candidates,
+    }));
+    this.nodes = new Map();
+    this.leaves = new Map();
+    this.orderedRows = [];
+    this.closed = new Set();
+    this.selected = new Set();
+    const index = (nodes, parentKey = null, depth = 0) => {
+      for (const node of nodes) {
+        node.parentKey = parentKey;
+        node.depth = depth;
+        node.selected = 0;
+        this.nodes.set(node.key, node);
+        index(node.children, node.key, depth + 1);
+        if (node.kind === "entities") {
+          node.rename = renames.get(node.object.id);
+          this.leaves.set(node.object.id, node);
+          this.orderedRows.push(node.rename);
+          node.total = 1;
+          node.selectableIds = node.rename.conflict ? [] : [node.object.id];
+        } else {
+          node.total = node.children.reduce((sum, child) => sum + child.total, 0);
+          node.selectableIds = node.children.flatMap(child => child.selectableIds);
+        }
+        node.available = node.selectableIds.length;
+      }
+    };
+    index(this.roots);
+    this.availableIds = this.roots.flatMap(node => node.selectableIds);
+    this.rebuild();
+  }
+  stats() {
+    const total = this.orderedRows.length, available = this.availableIds.length;
+    return {total, available, conflicts: total - available, selected: this.selected.size};
+  }
+  select(key, checked) {
+    const ids = key == null ? this.availableIds : this.nodes.get(key)?.selectableIds || [];
+    for (const id of ids) {
+      if (this.selected.has(id) === checked) continue;
+      if (checked) this.selected.add(id);
+      else this.selected.delete(id);
+      let node = this.leaves.get(id);
+      while (node) {
+        node.selected += checked ? 1 : -1;
+        node = this.nodes.get(node.parentKey);
+      }
+    }
+  }
+  selectedRows() {
+    return this.orderedRows.filter(row => !row.conflict && this.selected.has(row.registry_id));
+  }
+  toggle(key) {
+    if (!this.nodes.get(key)?.children.length) return;
+    if (this.closed.has(key)) this.closed.delete(key);
+    else this.closed.add(key);
+    this.rebuild();
+  }
+  reveal(key) {
+    let node = this.nodes.get(key);
+    while (node?.parentKey) {
+      this.closed.delete(node.parentKey);
+      node = this.nodes.get(node.parentKey);
+    }
+    this.rebuild();
+  }
+  rebuild() {
+    this.rows = [];
+    let top = 0;
+    const flatten = nodes => nodes.forEach((node, index) => {
+      const height = node.rename ? (node.rename.conflict ? 112 : 96) : node.kind === "devices" ? 56 : 48;
+      const expanded = !this.closed.has(node.key);
+      this.rows.push({key: node.key, node, top, height, expanded, hasChildren: node.children.length > 0,
+        pos: index + 1, size: nodes.length});
+      top += height;
+      if (expanded) flatten(node.children);
+    });
+    flatten(this.roots);
+    this.height = top;
+  }
+}
+
 export class TreeModel {
   constructor(store, noArea = "No area") {
     this.store = store;
@@ -703,6 +799,9 @@ export class IDManagerPanel extends (globalThis.HTMLElement || class {}) {
   }
   disconnectedCallback() {
     this.cancel();
+    this.previewVirtualTree?.destroy();
+    this.previewVirtualTree = null;
+    this.previewModel = null;
     this.viewportEvents?.abort();
     this.initialized = false;
   }
@@ -769,6 +868,7 @@ export class IDManagerPanel extends (globalThis.HTMLElement || class {}) {
       .preview-selection{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:12px 0}.preview-selection label{display:flex;align-items:center;gap:8px;margin:0;font:inherit}.preview-selection input{width:18px;height:18px;padding:0;flex:0 0 18px}#preview-summary,#preview-selected{font-size:.9em;color:var(--secondary-text-color,#666)}
       @media(max-width:700px){.editor-pane{grid-template-rows:16px 66px auto 40px auto auto minmax(0,1fr)}.editor-footer{grid-template-columns:1fr;gap:4px}.editor-footer .count{max-width:none}#editor-dialog[open]{grid-template-rows:32px auto minmax(0,1fr) auto}.missing-navigation button{white-space:normal}}
       .preview-backup{margin-top:16px;padding:12px;background:var(--secondary-background-color,#eee);border-radius:8px}.preview-backup label{display:flex;gap:8px;align-items:flex-start;font:inherit;margin:0}.preview-backup input{width:18px;height:18px;flex:0 0 18px;padding:0;margin:2px 0}.preview-backup p{font-size:.85em;color:var(--secondary-text-color,#666);margin:8px 0}.preview-backup a{font-size:.85em;color:var(--primary-color)}#preview-progress{font-size:.9em;overflow-wrap:anywhere}
+      #preview-dialog{width:min(1040px,calc(100vw - 32px))}#preview-rows{position:relative;overflow:auto;overscroll-behavior:contain;height:min(42dvh,var(--preview-tree-height,400px));min-height:48px;border:1px solid var(--divider-color,#ddd);border-radius:8px}.preview-treeitem{position:absolute;box-sizing:border-box;left:0;right:0;display:flex;align-items:center;gap:8px;padding:6px 12px 6px calc(8px + var(--depth,0)*20px);min-width:0}.preview-treeitem:hover{background:var(--secondary-background-color,#eee)}.preview-treeitem input{flex:0 0 18px;width:18px;height:18px;min-height:0;padding:0;margin:0}.preview-treeitem .tree-toggle{flex:0 0 24px;width:24px;padding:6px 0}.preview-treeitem .tree-spacer{flex:0 0 24px;width:24px}.preview-node-content{flex:1;min-width:0}.preview-node-name{display:flex;align-items:center;gap:6px;min-width:0;font-size:.95em;line-height:22px}.preview-node-name span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.preview-node-name ha-icon{flex:0 0 20px;--mdc-icon-size:20px;color:var(--secondary-text-color,#666)}.preview-parent .preview-node-name{font-weight:500}.preview-branch-count{flex:0 0 auto;font-size:.8em;color:var(--secondary-text-color,#666);white-space:nowrap}.preview-treeitem .preview-ids{line-height:1.4;min-width:0;box-sizing:border-box;padding-inline-start:26px}.preview-treeitem .preview-ids code{display:block;width:fit-content;max-width:100%;box-sizing:border-box;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:.85rem;margin-top:2px}.preview-conflict{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:.8em;line-height:18px}.preview-empty{margin:0;padding:12px;font-size:.9em;color:var(--secondary-text-color,#666)}
       .virtual-tree-item.new-object:before{content:"";position:absolute;inset-inline-start:0;top:5px;bottom:5px;width:4px;border-radius:0 3px 3px 0;background:var(--id-new-object-color,#287044);z-index:1;pointer-events:none}
       .id-missing.new-object{color:var(--primary-text-color,#222);background:color-mix(in srgb,var(--success-color,#0f9d58) 22%,var(--card-background-color,white))}
       .tree-select:has(.id-missing){grid-template-columns:22px minmax(0,1fr) minmax(60px,35%)}.tree-select .object-own:has(.id-missing){grid-column:3;grid-row:1 / 5;align-self:center;justify-self:end;max-width:100%;justify-content:flex-end;flex-wrap:wrap}
@@ -980,101 +1080,209 @@ export class IDManagerPanel extends (globalThis.HTMLElement || class {}) {
   closePreview() {
     if (this.previewBusy) return;
     this.shadowRoot.querySelector("#preview-dialog").close();
+    this.previewVirtualTree?.destroy();
+    this.previewVirtualTree = null;
+    this.previewModel = null;
     this.previewRows = [];
   }
   selectPreview(selected) {
     if (this.previewBusy) return;
-    for (const checkbox of this.shadowRoot.querySelectorAll("#preview-rows input"))
-      checkbox.checked = selected && checkbox.dataset.conflict !== "true";
+    this.previewModel?.select(null, selected);
     this.updatePreviewControls();
   }
   updatePreviewControls() {
     const q = (s) => this.shadowRoot.querySelector(s), ru = this.words === WORDS.ru;
-    const boxes = [...q("#preview-rows").querySelectorAll("input")];
-    const available = boxes.filter(box => box.dataset.conflict !== "true");
-    const count = available.filter(box => box.checked).length;
+    const {total, available, conflicts, selected: count} = this.previewModel?.stats() ||
+      {total:0, available:0, conflicts:0, selected:0};
     q("#preview-summary").textContent = ru
-      ? `К переименованию: ${boxes.length} · Доступно: ${available.length} · Конфликты: ${boxes.length - available.length}`
-      : `To rename: ${boxes.length} · Available: ${available.length} · Conflicts: ${boxes.length - available.length}`;
-    q("#preview-select-label").textContent = `${ru ? "Выбрать все доступные" : "Select all available"} (${available.length})`;
+      ? `К переименованию: ${total} · Доступно: ${available} · Конфликты: ${conflicts}`
+      : `To rename: ${total} · Available: ${available} · Conflicts: ${conflicts}`;
+    q("#preview-select-label").textContent = `${ru ? "Выбрать все доступные" : "Select all available"} (${available})`;
     q("#preview-select-none").textContent = ru ? "Снять выбор" : "Clear selection";
-    q("#preview-select-all").checked = available.length > 0 && count === available.length;
-    q("#preview-select-all").indeterminate = count > 0 && count < available.length;
-    q("#preview-select-all").disabled = this.previewBusy || !available.length;
+    q("#preview-select-all").checked = available > 0 && count === available;
+    q("#preview-select-all").indeterminate = count > 0 && count < available;
+    q("#preview-select-all").disabled = this.previewBusy || !available;
     q("#preview-select-none").disabled = this.previewBusy || !count;
     q("#preview-backup-label").textContent = ru ? "Создать резервную копию Home Assistant перед применением" : "Create a Home Assistant backup before applying";
     q("#preview-backup-description").textContent = ru ? "Настройки HA, реестры, панели, автоматизации, скрипты и база данных. В HA OS также сохраняются дополнения и дополнительные папки. Применение начнётся после завершения копирования." : "HA configuration, registries, dashboards, automations, scripts and database. On HA OS, apps and additional folders are included too. Changes start after the backup completes.";
     q("#preview-backup-link").textContent = ru ? "Резервные копии Home Assistant" : "Home Assistant backups";
     q("#preview-backup").disabled = this.previewBusy;
-    q("#preview-selected").textContent = ru ? `Выбрано: ${count} из ${available.length}` : `Selected: ${count} of ${available.length}`;
+    q("#preview-selected").textContent = ru ? `Выбрано: ${count} из ${available}` : `Selected: ${count} of ${available}`;
     q("#preview-apply").textContent = `${ru ? "Применить" : "Apply"} (${count})`;
     q("#preview-apply").disabled = this.previewBusy || !count;
-    for (const selector of ["#preview-close", "#preview-cancel", "#preview-rows input"])
-      for (const node of this.shadowRoot.querySelectorAll(selector))
-        node.disabled = this.previewBusy || node.dataset.conflict === "true";
+    for (const selector of ["#preview-close", "#preview-cancel"])
+      q(selector).disabled = Boolean(this.previewBusy);
+    this.previewVirtualTree?.render();
+  }
+  renderPreviewRows() {
+    if (!this.previewModel || !this.previewVirtualTree) return;
+    const viewport = this.shadowRoot.querySelector("#preview-rows");
+    viewport.style.setProperty("--preview-tree-height", `${this.previewTreeHeight}px`);
+    this.previewVirtualTree.setRows(this.previewModel.rows);
+  }
+  createPreviewRow(row) {
+    const {node} = row, item = document.createElement("div");
+    item.className = `preview-treeitem${node.rename ? "" : " preview-parent"}`;
+    item.setAttribute("role", "treeitem");
+    item.tabIndex = -1;
+    item.dataset.nodeKey = node.key;
+    item.style.setProperty("--depth", node.depth);
+    if (node.children.length) {
+      const toggle = document.createElement("button");
+      toggle.className = "tree-toggle";
+      toggle.dataset.nodeKey = node.key;
+      toggle.onclick = () => {
+        if (this.previewBusy) return;
+        this.previewModel.toggle(node.key);
+        this.renderPreviewRows();
+      };
+      item.append(toggle);
+    } else {
+      const spacer = document.createElement("span");
+      spacer.className = "tree-spacer";
+      item.append(spacer);
+    }
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.dataset.nodeKey = node.key;
+    if (node.rename) {
+      checkbox.dataset.previewEntity = "true";
+      checkbox.value = node.rename.registry_id;
+      checkbox.dataset.conflict = String(Boolean(node.rename.conflict));
+    } else checkbox.dataset.previewBranch = node.key;
+    checkbox.onchange = () => {
+      if (this.previewBusy) return;
+      this.previewModel.select(node.key, checkbox.checked);
+      this.updatePreviewControls();
+    };
+    const name = node.object?.name || this.words.noArea;
+    checkbox.setAttribute("aria-label", node.rename ? name :
+      `${this.words === WORDS.ru ? "Выбрать все доступные в" : "Select all available in"} «${name}»`);
+    const content = document.createElement("div");
+    content.className = "preview-node-content";
+    const heading = document.createElement("div");
+    heading.className = "preview-node-name";
+    const icon = document.createElement("ha-icon");
+    icon.setAttribute("icon", node.object?.icon || (node.kind === "entities" ? "mdi:shape" :
+      node.kind === "devices" ? "mdi:devices" : "mdi:floor-plan"));
+    const label = document.createElement("span");
+    label.textContent = name;
+    label.title = name;
+    heading.append(icon, label);
+    content.append(heading);
+    if (node.rename) {
+      const ids = document.createElement("div");
+      ids.className = "preview-ids";
+      for (const [kind, value] of [["removed", node.rename.old], ["added", node.rename.new]]) {
+        const code = document.createElement("code");
+        code.className = `id-chip ${kind}`;
+        code.textContent = value;
+        code.title = value;
+        ids.append(code);
+      }
+      if (node.rename.conflict) {
+        const reason = document.createElement("span");
+        reason.className = "preview-conflict error";
+        reason.textContent = this.words[node.rename.conflict] || node.rename.conflict;
+        reason.title = reason.textContent;
+        ids.append(reason);
+      }
+      content.append(ids);
+    }
+    item.append(checkbox, content);
+    if (!node.rename) {
+      const count = document.createElement("span");
+      count.className = "preview-branch-count";
+      item.append(count);
+    }
+    return item;
+  }
+  updatePreviewRow(item, row) {
+    const {node} = row, checkbox = item.querySelector("input");
+    const mixed = node.selected > 0 && node.selected < node.available;
+    checkbox.checked = node.available > 0 && node.selected === node.available;
+    checkbox.indeterminate = mixed;
+    checkbox.disabled = Boolean(this.previewBusy || !node.available);
+    item.setAttribute("aria-level", node.depth + 1);
+    item.setAttribute("aria-posinset", row.pos);
+    item.setAttribute("aria-setsize", row.size);
+    item.setAttribute("aria-checked", mixed ? "mixed" : String(checkbox.checked));
+    item.setAttribute("aria-disabled", String(checkbox.disabled));
+    const toggle = item.querySelector(".tree-toggle");
+    if (toggle) {
+      item.setAttribute("aria-expanded", String(row.expanded));
+      toggle.textContent = row.expanded ? "▾" : "▸";
+      toggle.disabled = Boolean(this.previewBusy);
+      toggle.setAttribute("aria-label", row.expanded
+        ? (this.words === WORDS.ru ? "Свернуть" : "Collapse")
+        : (this.words === WORDS.ru ? "Развернуть" : "Expand"));
+    }
+    const count = item.querySelector(".preview-branch-count");
+    if (count) {
+      count.textContent = `${node.selected} / ${node.available}`;
+      count.title = this.words === WORDS.ru
+        ? `Выбрано: ${node.selected} · Доступно: ${node.available} · Конфликты: ${node.total - node.available}`
+        : `Selected: ${node.selected} · Available: ${node.available} · Conflicts: ${node.total - node.available}`;
+    }
   }
   async openPreview() {
-    if (this.busy || this.previewBusy) return;
+    if (this.busy || this.previewBusy || this.previewLoading) return;
     const q = (s) => this.shadowRoot.querySelector(s),
       w = this.words;
     q("#preview-open").disabled = true;
+    this.previewLoading = true;
     try {
-      this.previewRows = await this._hass.callWS({
-        type: "entity_id_manager/preview",
-      });
+      const [changes, snapshot] = await Promise.all([
+        this._hass.callWS({type: "entity_id_manager/preview"}),
+        this._hass.callWS({type: "entity_id_manager/editor/get"}),
+      ]);
+      if (!this.isConnected) return;
+      this.previewRows = changes;
+      this.previewModel = new PreviewTreeModel(snapshot.objects, changes);
+      this.previewTreeHeight = Math.max(48, this.previewModel.height);
+      this.previewVirtualTree?.destroy();
       q("#preview-rows").replaceChildren();
+      q("#preview-rows").scrollTop = 0;
+      q("#preview-rows").setAttribute("role", "tree");
+      q("#preview-rows").setAttribute("aria-label", w.preview);
       q("#preview-error").textContent = "";
       q("#preview-progress").textContent = "";
       q("#preview-backup").checked = true;
-      if (!this.previewRows.length)
-        q("#preview-rows").textContent = w.noChanges;
-      for (const row of this.previewRows) {
-        const label = document.createElement("label");
-        label.className = "preview-row";
-        const checkbox = document.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.value = row.registry_id;
-        checkbox.dataset.conflict = String(Boolean(row.conflict));
-        checkbox.disabled = Boolean(row.conflict);
-        checkbox.onchange = () => this.updatePreviewControls();
-        const ids = document.createElement("span");
-        ids.className = "preview-ids";
-        for (const [name, value] of [
-          ["removed", row.old],
-          ["added", row.new],
-        ]) {
-          const code = document.createElement("code");
-          code.className = `id-chip ${name}`;
-          code.textContent = value;
-          ids.append(code);
-        }
-        if (row.conflict) {
-          const reason = document.createElement("span");
-          reason.className = "error";
-          reason.textContent = w[row.conflict] || row.conflict;
-          ids.append(reason);
-        }
-        label.append(checkbox, ids);
-        q("#preview-rows").append(label);
+      this.previewVirtualTree = new VirtualTree(q("#preview-rows"),
+        row => this.createPreviewRow(row), (item, row) => this.updatePreviewRow(item, row));
+      if (!changes.length) {
+        const empty = document.createElement("p");
+        empty.className = "preview-empty";
+        empty.textContent = w.noChanges;
+        q("#preview-rows").append(empty);
       }
+      q("#preview-rows").onkeydown = event => {
+        if (this.previewBusy || !["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const rows = this.previewModel.rows;
+        const key = event.target.closest("[data-node-key]")?.dataset.nodeKey;
+        const current = rows.findIndex(row => row.key === key);
+        const next = event.key === "Home" ? 0 : event.key === "End" ? rows.length - 1
+          : Math.max(0, Math.min(rows.length - 1, current + (event.key === "ArrowDown" ? 1 : -1)));
+        if (!rows[next]) return;
+        this.previewVirtualTree.reveal(rows[next].key);
+        const item = this.previewVirtualTree.items.get(rows[next].key);
+        (item?.querySelector("input:not(:disabled)") || item?.querySelector(".tree-toggle") || item)?.focus({preventScroll:true});
+      };
       this.updatePreviewControls();
       q("#preview-dialog").showModal();
+      this.renderPreviewRows();
     } catch (error) {
       q("#status").textContent = error.message || w.loadError;
     } finally {
+      this.previewLoading = false;
       q("#preview-open").disabled = false;
     }
   }
   async applyPreview() {
     if (this.previewBusy) return;
-    const q = (s) => this.shadowRoot.querySelector(s),
-      selected = new Set(
-        [...q("#preview-rows").querySelectorAll("input:checked")].map(
-          (node) => node.value,
-        ),
-      );
-    const rows = this.previewRows
-      .filter((row) => selected.has(row.registry_id) && !row.conflict)
+    const q = (s) => this.shadowRoot.querySelector(s);
+    const rows = (this.previewModel?.selectedRows() || [])
       .map(({ registry_id, old, new: next }) => ({
         registry_id,
         old,
@@ -1116,7 +1324,7 @@ export class IDManagerPanel extends (globalThis.HTMLElement || class {}) {
     }
   }
   async open() {
-    if (this.busy) return;
+    if (this.busy || this.previewBusy || this.previewLoading) return;
     this.busy = true;
     const q = (s) => this.shadowRoot.querySelector(s),
       w = this.words;

@@ -36,6 +36,9 @@ jobs:
       - run: node tests/test_editor_regressions_browser.mjs
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/entity-id-browser/node_modules/playwright/index.mjs
+      - run: node tests/test_preview_browser.mjs
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/entity-id-browser/node_modules/playwright/index.mjs
   hassfest:
     runs-on: ubuntu-latest
     steps:

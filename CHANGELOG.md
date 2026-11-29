@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.11
+
+- Show pending renames in a virtual area/device/entity tree using the editor's hierarchy and sorting, keeping only pending entities and their required ancestors.
+- Select available descendants per branch with partial-selection indicators and branch counts; retain global selection, conflict blocking, statistics and the full HA backup option.
+- Keep selection in a nonvisual model across collapsed/offscreen rows and submit selected entities in tree order. Keep the preview window stable when branches collapse.
+- Reload metadata on every preview, clear selection on reopen, preserve it on apply errors, and cover 5000 pending renames, keyboard navigation and mobile bounds in a dedicated browser suite added to CI.
+
 ## 0.15.10
 
 - Copy an area's effective ID segment and a device's area/device ID prefix from the editor, using drafts and default substitutions without saving or renaming.

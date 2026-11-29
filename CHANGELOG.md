@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.6
+
+- Copy each selected entity's current ID with a real clipboard fallback for local HTTP and denied Clipboard API writes.
+- Show copy feedback in a separate neutral status and clear it on selection changes, close and reopen; discard late feedback from previous requests.
+- Align the first unset object to the top of the tree on cold and repeated openings; explicit omission remains set and is skipped.
+- Synchronize the frontend module version with the integration release and add a regression check to prevent stale browser modules.
+- Add browser regressions for actual clipboard contents, failures, delayed completions, feedback color and initial positioning.
+
 ## 0.15.5
 
 - Pin the editor CI runner to Ubuntu 24.04, supported by Playwright 1.51.1, instead of the moving ubuntu-latest label.

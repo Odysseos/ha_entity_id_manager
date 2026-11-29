@@ -99,6 +99,8 @@ Object.assign(WORDS.ru, {
   conflictWith: "Совпадает с",
   occupiedBy: "ID занят",
   copyId: "Скопировать текущий ID",
+  copiedId: "Скопировано: ",
+  copyFailed: "Не удалось скопировать в буфер. Выделите и скопируйте ID вручную: ",
   openCard: "Открыть карточку",
 });
 Object.assign(WORDS.en, {
@@ -108,8 +110,43 @@ Object.assign(WORDS.en, {
   conflictWith: "Conflicts with",
   occupiedBy: "ID occupied",
   copyId: "Copy current ID",
+  copiedId: "Copied: ",
+  copyFailed: "Could not copy to the clipboard. Select and copy this ID manually: ",
   openCard: "Open details",
 });
+
+async function writeClipboard(value, container) {
+  try {
+    if (globalThis.navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch { /* Local HTTP or browser permissions may require the legacy copy path. */ }
+  const doc = container.ownerDocument;
+  const active = container.getRootNode().activeElement || doc.activeElement;
+  const start = active?.selectionStart, end = active?.selectionEnd;
+  const input = doc.createElement("textarea");
+  input.value = value;
+  input.readOnly = true;
+  input.tabIndex = -1;
+  input.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
+  // A modal dialog makes elements outside it inert, including copy helpers.
+  container.append(input);
+  try {
+    input.focus({preventScroll: true});
+    input.select();
+    input.setSelectionRange(0, value.length);
+    return doc.execCommand("copy") === true;
+  } catch {
+    return false;
+  } finally {
+    input.remove();
+    if (active?.isConnected) {
+      active.focus({preventScroll: true});
+      if (start != null && end != null) active.setSelectionRange(start, end);
+    }
+  }
+}
 
 export class DraftStore {
   constructor(snapshot, language = "ru") {
@@ -612,11 +649,11 @@ export class VirtualTree {
         ?.querySelector(activeToggle ? ".tree-toggle" : ".tree-select")
         ?.focus({ preventScroll: true });
   }
-  reveal(key) {
+  reveal(key, {align = "nearest"} = {}) {
     const row = this.rows.find((row) => row.key === key);
     if (!row) return;
     const view = this.viewport;
-    if (row.top < view.scrollTop) view.scrollTop = row.top;
+    if (align === "start" || row.top < view.scrollTop) view.scrollTop = row.top;
     else if (row.top + row.height > view.scrollTop + view.clientHeight)
       view.scrollTop = row.top + row.height - view.clientHeight;
     this.render();
@@ -680,7 +717,7 @@ export class IDManagerPanel extends (globalThis.HTMLElement || class {}) {
       .object-row{display:grid;grid-template-columns:24px minmax(0,1fr) minmax(0,1fr) auto;align-items:center;column-gap:10px;row-gap:0;line-height:1.15;color:var(--primary-text-color,#222);font-weight:normal}.object-icon{grid-column:1;grid-row:1 / 3;--mdc-icon-size:24px;color:var(--secondary-text-color,#666)}.object-text{display:contents}.object-name{grid-column:2;grid-row:1}.object-description{grid-column:2;grid-row:2}.object-prefix{grid-column:3;grid-row:1}.object-own{grid-column:3;grid-row:2}.object-prefix,.object-own{display:flex;flex-wrap:wrap;gap:6px;min-width:0}.object-row::after{grid-column:4;grid-row:1 / 3}.object-name{display:block;overflow-wrap:anywhere}.object-description{display:block;font-size:.8em;line-height:1.2;color:var(--secondary-text-color,#666);margin-top:0}.id-chip{font-family:monospace;font-size:.92em;border-radius:4px;padding:1px 7px;overflow-wrap:anywhere;background:color-mix(in srgb,#2196f3 18%,var(--card-background-color,#fff));color:var(--primary-text-color,#222)}.id-chip.prefix{background:transparent;padding:0;display:inline-flex;align-items:baseline;flex-wrap:wrap}.parent-segment{padding:1px 7px;border-radius:4px}.parent-segment.prefix{background:color-mix(in srgb,#ffc107 22%,var(--card-background-color,#fff))}.parent-segment.added{background:color-mix(in srgb,var(--success-color,#0f9d58) 24%,var(--card-background-color,white))}.id-chip.removed{background:color-mix(in srgb,var(--error-color,#db4437) 22%,var(--card-background-color,white));text-decoration:line-through;text-decoration-thickness:1.5px}.id-chip.added{background:color-mix(in srgb,var(--success-color,#0f9d58) 24%,var(--card-background-color,white))}
       .area-row{grid-template-columns:24px auto minmax(0,1fr) auto}.area-row .object-icon,.area-row::after{grid-row:1}.area-row .object-own{grid-row:1}.area-row .object-prefix{display:none}
       .object-filters{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:16px;font-size:.85em}.object-filters button{padding:6px 10px;max-width:100%;overflow-wrap:anywhere}.object-filters button[aria-pressed=true]{background:var(--secondary-background-color,#eee);box-shadow:inset 0 0 0 1px var(--primary-color,#03a9f4)}#check-status{color:var(--secondary-text-color,#666)}
-      .object-current-id{grid-column:2 / 4;grid-row:3;font-family:monospace;font-size:.75em;color:var(--secondary-text-color,#666);overflow-wrap:anywhere;user-select:all}.object-conflict{color:var(--error-color,#db4437);--mdc-icon-size:20px}#conflict-filter[aria-pressed=true]{background:var(--secondary-background-color,#eee)}#conflict-detail{font-size:.85em;overflow-wrap:anywhere;white-space:pre-wrap;max-height:180px;overflow:auto}.conflict-jump{display:flex;align-items:center;gap:4px;color:var(--error-color,#db4437);padding:8px;flex:0 0 auto}#conflict-more{padding:4px 0;font-size:.85em}#copy-id{font-size:.85em;padding:4px 0}
+      .object-current-id{grid-column:2 / 4;grid-row:3;font-family:monospace;font-size:.75em;color:var(--secondary-text-color,#666);overflow-wrap:anywhere;user-select:all}.object-conflict{color:var(--error-color,#db4437);--mdc-icon-size:20px}#conflict-filter[aria-pressed=true]{background:var(--secondary-background-color,#eee)}#conflict-detail{font-size:.85em;overflow-wrap:anywhere;white-space:pre-wrap;max-height:180px;overflow:auto}.conflict-jump{display:flex;align-items:center;gap:4px;color:var(--error-color,#db4437);padding:8px;flex:0 0 auto}#conflict-more{padding:4px 0;font-size:.85em}#copy-id{font-size:.85em;padding:4px 0}#copy-status{font-size:.85em;color:var(--secondary-text-color,#666);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;margin:4px 0}
       #object-dropdown{display:flex;flex-direction:column;position:fixed;inset:auto;margin:0;box-sizing:border-box;overflow:hidden;z-index:2;background:var(--card-background-color,white);border:1px solid var(--divider-color,#ccc);border-radius:0 0 8px 8px;box-shadow:0 6px 18px #0003}#object-search{display:block;flex:0 0 auto;border-radius:0;margin:0;line-height:1.5;min-height:56px}#object-search:focus-visible{outline-offset:-2px}#object-list{flex:1 1 auto;min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain;padding-top:6px}#object-list .object-option{box-sizing:border-box;min-height:40px;line-height:1.2;border-radius:0;width:100%;text-align:left;padding:3px 12px}#object-list .object-option:hover,#object-list .object-option:focus-visible,#object-list .object-option[aria-selected=true]{background:var(--secondary-background-color,#eee)}
       .automatic{display:flex;align-items:center;gap:12px}.automatic input,.preview-row input{width:auto;min-height:0;flex:0 0 auto}.preview-row{display:flex;align-items:flex-start;gap:12px;padding:12px 0;border-bottom:1px solid var(--divider-color,#ddd)}.preview-ids{overflow-wrap:anywhere;line-height:1.6}.preview-ids code{display:block}.preview-row .error{font-size:14px}
       #selected-link{display:flex;flex:0 0 auto;min-width:40px;align-items:center}.selected-row,.object-choice{display:flex;align-items:center;min-width:0}.selected-row{box-sizing:border-box;width:100%;background:var(--secondary-background-color,#f5f5f5)}.selected-row #object{flex:1;min-width:0;width:auto}.object-link{display:flex;align-items:center;justify-content:center;flex:0 0 40px;width:40px;box-sizing:border-box;min-height:44px;text-decoration:none;color:var(--secondary-text-color,#666);--mdc-icon-size:20px}.object-link:focus-visible{outline:2px solid var(--primary-color);outline-offset:-2px}.object-link:hover{color:var(--primary-color)}#object-list .object-option{flex:1;min-width:0;width:auto}.object-choice:hover{background:var(--secondary-background-color,#eee)}
@@ -719,7 +756,7 @@ export class IDManagerPanel extends (globalThis.HTMLElement || class {}) {
       .id-missing.new-object{color:var(--primary-text-color,#222);background:color-mix(in srgb,var(--success-color,#0f9d58) 22%,var(--card-background-color,white))}
       .tree-select:has(.id-missing){grid-template-columns:22px minmax(0,1fr) minmax(60px,35%)}.tree-select .object-own:has(.id-missing){grid-column:3;grid-row:1 / 5;align-self:center;justify-self:end;max-width:100%;justify-content:flex-end;flex-wrap:wrap}
     </style><header><ha-menu-button></ha-menu-button><h1>Entity ID Manager</h1></header><main><h2>${w.title}</h2><p>${w.intro}</p><div class="main-actions"><button id="open" class="primary">${w.open}</button><button id="preview-open" class="primary">${w.preview}</button></div><label class="automatic"><input id="automatic" type="checkbox" disabled> ${w.automatic}</label><p id="status" role="status"></p></main>
-    <dialog id="editor-dialog"><div class="heading"><button id="close" aria-label="${w.close}">×</button><h2>${w.title}</h2></div><div class="object-filters" role="group" aria-label="${this.words === WORDS.ru ? "Фильтр списка" : "List filter"}"><span>${this.words === WORDS.ru ? "Фильтр:" : "Filter:"}</span><button id="filter-all"></button><button id="filter-missing"></button><button id="filter-pending"></button><button id="filter-saved"></button><button id="filter-draft"></button><button id="conflict-filter"></button><button id="filter-scope" hidden></button><span id="check-status" role="status"></span></div><div class="tree-layout"><section class="tree-pane"><div id="object-dropdown"><input id="object-search" type="search" aria-label="${w.search}" placeholder="${w.search}" autocomplete="off"><div id="object-list" role="tree" aria-label="${w.choose}"></div></div></section><section class="editor-pane"><label id="object-label">${w.choose}</label><div class="picker"><div class="selected-row"><div id="object" class="object-row" aria-labelledby="object-label"></div><span id="selected-link"></span></div></div><div class="segment-heading"><label for="segment">${w.segment}</label><label id="omit-label"><input id="omit-segment" type="checkbox"><span>${this.words === WORDS.ru ? "Без собственного сегмента ID" : "No own ID segment"}</span></label></div><input id="segment" type="text" autocomplete="off" autocapitalize="none" spellcheck="false"><div class="tools"><button id="from-name"></button><button id="from-current-id" hidden></button><button id="clear">${w.clear}</button><button id="reset">${w.reset}</button></div><div class="bulk-tools"><button id="bulk-copy"></button></div><div class="editor-details"><p id="target-id"></p><div id="omit-suggestion" hidden><span id="omit-reason"></span> <button id="omit-accept"></button></div><div id="bulk-choice" hidden><p id="bulk-question"></p><button id="bulk-empty"></button><button id="bulk-all"></button><button id="bulk-cancel"></button></div><div id="bulk-result" hidden><span id="bulk-message" role="status"></span><button id="bulk-undo"></button></div><p id="validation" class="error" role="status"></p><div id="conflict-detail" class="error" role="status"></div><button id="conflict-more" hidden></button><button id="copy-id" hidden></button><p id="error" class="error" role="alert"></p></div></section></div><div class="editor-footer"><div class="tree-footer"><p id="count" class="count"></p><div class="missing-navigation"><button id="missing-prev"></button><button id="missing-next"></button></div></div><div class="actions"><button id="cancel">${w.cancel}</button><button id="confirm" class="primary">${w.confirm}</button></div></div></dialog><dialog id="preview-dialog"><div class="heading"><button id="preview-close" aria-label="${w.close}">×</button><h2>${w.preview}</h2></div><p>${w.references}</p><div id="preview-summary" role="status"></div><div class="preview-selection"><label><input id="preview-select-all" type="checkbox"><span id="preview-select-label"></span></label><button id="preview-select-none"></button></div><div id="preview-rows"></div><p id="preview-selected" role="status"></p><div class="preview-backup"><label><input id="preview-backup" type="checkbox" checked><span id="preview-backup-label"></span></label><p id="preview-backup-description"></p><a href="/config/backup" target="_blank" rel="noopener" id="preview-backup-link"></a></div><p id="preview-progress" role="status"></p><p id="preview-error" class="error" role="alert"></p><div class="actions"><button id="preview-cancel">${w.cancel}</button><button id="preview-apply" class="primary" disabled>${w.apply}</button></div></dialog>`;
+    <dialog id="editor-dialog"><div class="heading"><button id="close" aria-label="${w.close}">×</button><h2>${w.title}</h2></div><div class="object-filters" role="group" aria-label="${this.words === WORDS.ru ? "Фильтр списка" : "List filter"}"><span>${this.words === WORDS.ru ? "Фильтр:" : "Filter:"}</span><button id="filter-all"></button><button id="filter-missing"></button><button id="filter-pending"></button><button id="filter-saved"></button><button id="filter-draft"></button><button id="conflict-filter"></button><button id="filter-scope" hidden></button><span id="check-status" role="status"></span></div><div class="tree-layout"><section class="tree-pane"><div id="object-dropdown"><input id="object-search" type="search" aria-label="${w.search}" placeholder="${w.search}" autocomplete="off"><div id="object-list" role="tree" aria-label="${w.choose}"></div></div></section><section class="editor-pane"><label id="object-label">${w.choose}</label><div class="picker"><div class="selected-row"><div id="object" class="object-row" aria-labelledby="object-label"></div><span id="selected-link"></span></div></div><div class="segment-heading"><label for="segment">${w.segment}</label><label id="omit-label"><input id="omit-segment" type="checkbox"><span>${this.words === WORDS.ru ? "Без собственного сегмента ID" : "No own ID segment"}</span></label></div><input id="segment" type="text" autocomplete="off" autocapitalize="none" spellcheck="false"><div class="tools"><button id="from-name"></button><button id="from-current-id" hidden></button><button id="clear">${w.clear}</button><button id="reset">${w.reset}</button></div><div class="bulk-tools"><button id="bulk-copy"></button></div><div class="editor-details"><p id="target-id"></p><div id="omit-suggestion" hidden><span id="omit-reason"></span> <button id="omit-accept"></button></div><div id="bulk-choice" hidden><p id="bulk-question"></p><button id="bulk-empty"></button><button id="bulk-all"></button><button id="bulk-cancel"></button></div><div id="bulk-result" hidden><span id="bulk-message" role="status"></span><button id="bulk-undo"></button></div><p id="validation" class="error" role="status"></p><div id="conflict-detail" class="error" role="status"></div><button id="conflict-more" hidden></button><button id="copy-id" hidden></button><p id="copy-status" role="status" hidden></p><p id="error" class="error" role="alert"></p></div></section></div><div class="editor-footer"><div class="tree-footer"><p id="count" class="count"></p><div class="missing-navigation"><button id="missing-prev"></button><button id="missing-next"></button></div></div><div class="actions"><button id="cancel">${w.cancel}</button><button id="confirm" class="primary">${w.confirm}</button></div></div></dialog><dialog id="preview-dialog"><div class="heading"><button id="preview-close" aria-label="${w.close}">×</button><h2>${w.preview}</h2></div><p>${w.references}</p><div id="preview-summary" role="status"></div><div class="preview-selection"><label><input id="preview-select-all" type="checkbox"><span id="preview-select-label"></span></label><button id="preview-select-none"></button></div><div id="preview-rows"></div><p id="preview-selected" role="status"></p><div class="preview-backup"><label><input id="preview-backup" type="checkbox" checked><span id="preview-backup-label"></span></label><p id="preview-backup-description"></p><a href="/config/backup" target="_blank" rel="noopener" id="preview-backup-link"></a></div><p id="preview-progress" role="status"></p><p id="preview-error" class="error" role="alert"></p><div class="actions"><button id="preview-cancel">${w.cancel}</button><button id="preview-apply" class="primary" disabled>${w.apply}</button></div></dialog>`;
     const q = (s) => this.shadowRoot.querySelector(s);
     const menu = q("ha-menu-button");
     if (menu) menu.hass = this._hass;
@@ -857,18 +894,7 @@ export class IDManagerPanel extends (globalThis.HTMLElement || class {}) {
         this.togglePicker(true);
       };
     }
-    q("#copy-id").onclick = async () => {
-      const object = this.store?.objects.entities.find(
-        (o) => o.id === this.selected.entities,
-      );
-      if (this.kind === "entities" && object) {
-        try {
-          await navigator.clipboard.writeText(object.entity_id);
-        } catch {
-          q("#error").textContent = object.entity_id;
-        }
-      }
-    };
+    q("#copy-id").onclick = () => this.copyCurrentId();
     q("dialog").addEventListener("cancel", (e) => {
       e.preventDefault();
       this.cancel();
@@ -1106,7 +1132,7 @@ export class IDManagerPanel extends (globalThis.HTMLElement || class {}) {
       this.selectKind();
       q("dialog").showModal();
       if (initial) {
-        this.revealTreeObject(initial.kind, initial.object.id);
+        this.revealTreeObject(initial.kind, initial.object.id, {align: "start"});
         this.focusTreeRow(initial.key);
       }
     } catch (error) {
@@ -1388,14 +1414,14 @@ export class IDManagerPanel extends (globalThis.HTMLElement || class {}) {
       item?.querySelector(".tree-select") || item?.querySelector(".tree-toggle")
     )?.focus({ preventScroll: true });
   }
-  revealTreeObject(kind, id) {
+  revealTreeObject(kind, id, options) {
     const node = [...this.treeModel.nodes.values()].find(
       (node) => node.kind === kind && node.object?.id === id,
     );
     if (!node) return;
     this.treeModel.reveal(node.key);
     this.renderOptions();
-    this.virtualTree.reveal(node.key);
+    this.virtualTree.reveal(node.key, options);
   }
   selectedTreeKey() {
     const selected = this.treeModel.nodes.get(this.navigationKey);
@@ -1434,8 +1460,36 @@ export class IDManagerPanel extends (globalThis.HTMLElement || class {}) {
     this.shadowRoot.querySelector("#segment").value = value === "-" ? "" : value;
     this.refresh();
   }
+  clearCopyFeedback() {
+    this.copyRequest = (this.copyRequest || 0) + 1;
+    const status = this.shadowRoot?.querySelector("#copy-status");
+    if (status) {
+      status.textContent = "";
+      status.hidden = true;
+    }
+  }
+  async copyCurrentId() {
+    const store = this.store, id = this.selected.entities;
+    const object = store?.byId.entities.get(id);
+    if (this.kind !== "entities" || !object?.entity_id) return;
+    const value = object.entity_id;
+    this.clearCopyFeedback();
+    const request = this.copyRequest;
+    const copied = await writeClipboard(value, this.shadowRoot.querySelector("#editor-dialog"));
+    if (this.store !== store || this.kind !== "entities" || this.selected.entities !== id ||
+        this.copyRequest !== request || object.entity_id !== value) return;
+    const status = this.shadowRoot.querySelector("#copy-status");
+    status.textContent = `${copied ? this.words.copiedId : this.words.copyFailed}${value}`;
+    status.hidden = false;
+  }
   refresh({ tree = true } = {}) {
     if (!this.store) return;
+    const copySelection = `${this.kind}:${this.selected[this.kind] || ""}`;
+    if (this.copyStore !== this.store || this.copySelection !== copySelection) {
+      this.clearCopyFeedback();
+      this.copyStore = this.store;
+      this.copySelection = copySelection;
+    }
     this.scheduleCheck();
     this.scheduleOmitSuggestion();
     const q = (s) => this.shadowRoot.querySelector(s),
@@ -1764,6 +1818,7 @@ export class IDManagerPanel extends (globalThis.HTMLElement || class {}) {
   }
   cancel() {
     if (this.busy) return;
+    this.clearCopyFeedback();
     clearTimeout(this.checkTimer);
     clearTimeout(this.searchTimer);
     clearTimeout(this.omitTimer);

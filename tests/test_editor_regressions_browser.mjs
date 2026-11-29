@@ -135,3 +135,47 @@ await test('Cold auto-open and every reopening select and position the first tru
     }
   } finally { await close(); }
 });
+
+await test('Search navigates configured and explicitly omitted matches, keeps search focus and obeys filters', async () => {
+  const { page, q, panel, select, close } = await fixture();
+  try {
+    await q('#object-search').fill('sensor.configured');
+    assert.equal(await q('#missing-next').isDisabled(), false, 'Configured matches must be navigable');
+    assert.match(await q('#missing-next').textContent(), /Следующий результат/);
+    await q('#missing-next').click();
+    assert.equal(await panel.evaluate(p=>p.selected[p.kind]), 'configured0');
+    assert.equal(await q('#missing-prev').isDisabled(), true, 'Context-only ancestors are not results');
+    await q('#object-search').focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await panel.evaluate(p=>p.selected[p.kind]), 'configured1');
+    assert.equal(await q('#object-search').evaluate(el=>el.getRootNode().activeElement===el), true);
+    await page.keyboard.press('Shift+Enter');
+    assert.equal(await panel.evaluate(p=>p.selected[p.kind]), 'configured0');
+    assert.equal(await q('#object-search').inputValue(), 'sensor.configured');
+    await panel.evaluate(p=>p.store.set('entities','configured10','changed'));
+    await q('#filter-draft').click();
+    await q('#missing-next').click();
+    assert.equal(await panel.evaluate(p=>p.selected[p.kind]), 'configured10');
+    assert.equal(await q('#missing-next').isDisabled(), true);
+    assert.equal(await q('#missing-prev').isDisabled(), true);
+    await q('#filter-all').click();
+    await q('#object-search').fill('no-such-object');
+    assert.equal(await q('#missing-next').isDisabled(), true);
+    assert.equal(await q('#missing-prev').isDisabled(), true);
+    await q('#object-search').press('Enter');
+    assert.equal(await panel.evaluate(p=>p.selected[p.kind]), 'configured10');
+    await q('#object-search').fill('light.primary');
+    await q('#object-search').press('Enter');
+    assert.equal(await panel.evaluate(p=>p.selected[p.kind]), 'primary0');
+    assert.equal(await q('#omit-segment').isChecked(), true);
+    await q('#object-search').fill('');
+    assert.match(await q('#missing-next').textContent(), /без сегмента/);
+    await q('#missing-next').click();
+    assert.equal(await panel.evaluate(p=>p.selected[p.kind]), 'first');
+    await select('configured59');
+    await q('#object-search').fill('sensor.configured');
+    assert.equal(await q('#missing-next').isDisabled(), true, 'No implicit wrap at the last result');
+    await q('#missing-prev').click();
+    assert.equal(await panel.evaluate(p=>p.selected[p.kind]), 'configured58');
+  } finally { await close(); }
+});

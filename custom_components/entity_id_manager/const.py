@@ -1,2 +1,2 @@
 DOMAIN = "entity_id_manager"
-VERSION = "0.15.6"
+VERSION = "0.15.7"

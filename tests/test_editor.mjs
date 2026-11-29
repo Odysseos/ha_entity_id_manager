@@ -427,3 +427,28 @@ const acknowledged = new DraftStore({...reviewSnapshot, reviewed: reviewed.revie
 assert.equal(acknowledged.needsReview, false);
 assert.equal(acknowledged.isNew('entities', 'e'), false);
 console.log('Review state: first run, confirmation, new versus missing and unchanged tree order: passed');
+
+const resultStore = new DraftStore({mappings: {areas: {a:'room'}, devices: {d:'device'}, entities: {a:'saved', b:'-'}}, objects: {
+  areas: [{id:'a',name:'Room'}], devices: [{id:'d',name:'Device',area_id:'a'}],
+  entities: [{id:'a',name:'Match A',entity_id:'sensor.a',area_id:'a',device_id:'d'},
+    {id:'b',name:'Match B',entity_id:'light.b',area_id:'a',device_id:'d'},
+    {id:'c',name:'Match C',entity_id:'sensor.c',area_id:'a',device_id:'d'}],
+}});
+const resultTree = new TreeModel(resultStore);
+resultTree.update({query:'Match', conflictOnly:false, conflicts:{}, scope:null});
+assert.equal(resultTree.adjacentObject(undefined, 1).object.id,'a');
+assert.equal(resultTree.adjacentObject('entities:a', 1).object.id,'b');
+assert.equal(resultTree.adjacentObject('entities:b', 1).object.id,'c');
+assert.equal(resultTree.adjacentObject('entities:c', 1),null);
+assert.equal(resultTree.adjacentObject('entities:a', -1),null);
+assert.equal(resultTree.adjacentUnset(undefined,1).object.id,'c');
+resultStore.set('entities','b','changed');
+resultTree.update({query:'Match', conflictOnly:false, conflicts:{}, scope:null, filter:'draft'});
+assert.equal(resultTree.adjacentObject(undefined,1).object.id,'b');
+assert.equal(resultTree.adjacentObject('entities:b',1),null);
+resultTree.update({query:'Match',conflictOnly:true,conflicts:{a:[{}],c:[{}]},scope:{field:'device_id',id:'d'}});
+assert.equal(resultTree.adjacentObject('entities:a',1).object.id,'c');
+resultTree.update({query:'no-match',conflictOnly:false,conflicts:{},scope:null});
+assert.equal(resultTree.adjacentObject(undefined,1),null);
+resultTree.destroy();
+console.log('Search results: configured/omitted matches, ancestor exclusion, draft/conflict filters and boundaries: passed');

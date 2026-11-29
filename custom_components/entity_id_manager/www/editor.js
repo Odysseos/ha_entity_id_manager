@@ -444,12 +444,15 @@ export class TreeModel {
     return null;
   }
   adjacentUnset(key, direction) {
+    return this.adjacentObject(key, direction, {unsetOnly: true});
+  }
+  adjacentObject(key, direction, {unsetOnly = false} = {}) {
     const nodes = this.navigationNodes || [];
     const index = nodes.findIndex(entry => entry.node.key === key);
     let cursor = index < 0 ? (direction > 0 ? 0 : nodes.length - 1) : index + direction;
     for (; cursor >= 0 && cursor < nodes.length; cursor += direction) {
       const {node, own} = nodes[cursor];
-      if (own && node.object && !this.store.value(node.kind, node.object.id)) return node;
+      if (own && node.object && (!unsetOnly || !this.store.value(node.kind, node.object.id))) return node;
     }
     return null;
   }
@@ -763,8 +766,8 @@ export class IDManagerPanel extends (globalThis.HTMLElement || class {}) {
     q("#open").onclick = () => this.open();
     q("#preview-open").onclick = () => this.openPreview();
     q("#automatic").onchange = () => this.setAutomatic();
-    q("#missing-prev").onclick = () => this.navigateUnset(-1);
-    q("#missing-next").onclick = () => this.navigateUnset(1);
+    q("#missing-prev").onclick = () => this.navigateObject(-1);
+    q("#missing-next").onclick = () => this.navigateObject(1);
     q("#preview-select-all").onchange = event => this.selectPreview(event.target.checked);
     q("#preview-select-none").onclick = () => this.selectPreview(false);
     q("#preview-close").onclick = q("#preview-cancel").onclick = () =>
@@ -775,6 +778,11 @@ export class IDManagerPanel extends (globalThis.HTMLElement || class {}) {
     });
     q("#preview-apply").onclick = () => this.applyPreview();
     q("#object-search").oninput = () => this.renderOptions();
+    q("#object-search").onkeydown = (event) => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      this.navigateObject(event.shiftKey ? -1 : 1, {keepSearchFocus: true});
+    };
     q("#object-list").tabIndex = 0;
     q("#object-list").onkeydown = (event) => {
       if (!this.treeModel) return;
@@ -1428,26 +1436,34 @@ export class IDManagerPanel extends (globalThis.HTMLElement || class {}) {
     if (selected?.kind === this.kind && selected.object?.id === this.selected[this.kind]) return selected.key;
     return [...this.treeModel.nodes.values()].find(node => node.kind === this.kind && node.object?.id === this.selected[this.kind])?.key;
   }
-  navigateUnset(direction) {
+  navigationTarget(direction) {
+    if (!this.treeModel) return null;
+    const key = this.selectedTreeKey();
+    return this.treeModel.query
+      ? this.treeModel.adjacentObject(key, direction)
+      : this.treeModel.adjacentUnset(key, direction);
+  }
+  navigateObject(direction, {keepSearchFocus = false} = {}) {
     if (this.busy || !this.treeModel) return;
     this.renderOptions();
-    const key = this.selectedTreeKey();
-    const node = this.treeModel.adjacentUnset(key, direction);
+    const node = this.navigationTarget(direction);
     if (!node) return;
     this.navigationKey = node.key;
     this.kind = node.kind;
     this.selected[node.kind] = node.object.id;
     this.fill();
     this.revealTreeObject(node.kind, node.object.id);
-    this.focusTreeRow(node.key);
+    if (!keepSearchFocus) this.focusTreeRow(node.key);
   }
   updateMissingNavigation() {
     const ru = this.words === WORDS.ru;
-    const key = this.selectedTreeKey();
-    for (const [selector, direction, label] of [["#missing-prev", -1, ru ? "↑ Предыдущий без сегмента" : "↑ Previous unset"], ["#missing-next", 1, ru ? "Следующий без сегмента ↓" : "Next unset ↓"]]) {
+    const searching = Boolean(this.treeModel.query);
+    const previous = searching ? (ru ? "↑ Предыдущий результат" : "↑ Previous result") : (ru ? "↑ Предыдущий без сегмента" : "↑ Previous unset");
+    const next = searching ? (ru ? "Следующий результат ↓" : "Next result ↓") : (ru ? "Следующий без сегмента ↓" : "Next unset ↓");
+    for (const [selector, direction, label] of [["#missing-prev", -1, previous], ["#missing-next", 1, next]]) {
       const button = this.shadowRoot.querySelector(selector);
       button.textContent = label;
-      button.disabled = this.busy || !this.treeModel.adjacentUnset(key, direction);
+      button.disabled = this.busy || !this.navigationTarget(direction);
     }
   }
   positionPicker() {}

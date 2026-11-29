@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.7
+
+- Navigate every matching object while searching, including configured and explicitly omitted segments, respecting the current filter and skipping context-only ancestors.
+- Label navigation buttons as previous/next result during search; restore unset-only navigation when the query is cleared.
+- Support Enter and Shift+Enter in the search field without moving keyboard focus away from it; stop at result boundaries.
+- Reproduce the disabled next button for configured matches in a browser regression and cover filtering, omission, empty results and keyboard navigation.
+
 ## 0.15.6
 
 - Copy each selected entity's current ID with a real clipboard fallback for local HTTP and denied Clipboard API writes.

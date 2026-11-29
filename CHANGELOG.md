@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.15.11
+## 0.16.0
 
 - Show pending renames in a virtual area/device/entity tree using the editor's hierarchy and sorting, keeping only pending entities and their required ancestors.
 - Select available descendants per branch with partial-selection indicators and branch counts; retain global selection, conflict blocking, statistics and the full HA backup option.

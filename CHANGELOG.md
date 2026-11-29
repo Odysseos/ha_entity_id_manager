@@ -2,6 +2,7 @@
 
 ## 0.15.5
 
+- Pin the editor CI runner to Ubuntu 24.04, supported by Playwright 1.51.1, instead of the moving ubuntu-latest label.
 - Fix reference preparation when the person integration uses PersonData on newer Home Assistant versions; retain legacy tuple support.
 - Report preparation failures before any rename and expose unexpected apply exception details instead of Unknown error, retaining full tracebacks in the HA log.
 - Test both person data layouts, reference apply/rollback, and failure reporting before mutations.

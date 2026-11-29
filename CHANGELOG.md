@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.9
+
+- Stop creating a text entity for every saved area, device and entity segment.
+- Remove this config entry's legacy text mirrors from the entity registry and live states on successful setup, including renamed, disabled and orphaned mirrors.
+- Keep saved mappings, reviewed objects, fallback segments, original entities and the editor unchanged. No integration removal or manual storage editing is required.
+- Cover selective cleanup, saved-data preservation, editor saves, repeated loading and failed setup with real Home Assistant registries.
+
 ## 0.15.8
 
 - Explicitly clear a nonempty search on Escape and update the tree without closing the editor or losing drafts, independently of the browser's native search behavior.

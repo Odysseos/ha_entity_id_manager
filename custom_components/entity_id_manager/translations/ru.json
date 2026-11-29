@@ -73,18 +73,5 @@
     "abort": {
       "no_changes": "Нет сущностей, требующих переименования."
     }
-  },
-  "entity": {
-    "text": {
-      "area": {
-        "name": "Сегмент ID зоны: {object}"
-      },
-      "device": {
-        "name": "Сегмент ID устройства: {object}"
-      },
-      "entity": {
-        "name": "Суффикс ID: {object}"
-      }
-    }
   }
 }

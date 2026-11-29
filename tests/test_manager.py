@@ -1,6 +1,7 @@
 """Exercise actual HA registries and flow schemas without physical devices."""
 
-from unittest.mock import patch
+from copy import deepcopy
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntry
@@ -96,6 +97,151 @@ async def test_rename_and_stable_overrides(ctx):
     assert dr.async_get(hass).async_get(device.id).name == "Нептун"
     assert ar.async_get(hass).async_get_area(area.id).name == "Ванная"
     assert manager.snapshot() == []
+    await hass.async_stop()
+
+
+@pytest.mark.asyncio
+async def test_setup_removes_only_owned_legacy_segment_entities(ctx):
+    from homeassistant import loader
+    from homeassistant.helpers import frame
+
+    from custom_components.entity_id_manager import async_setup_entry, async_unload_entry
+
+    hass, entry, area, device, entity = await ctx()
+    loader.async_setup(hass)
+    frame.async_setup(hass)
+    registry = er.async_get(hass)
+    owned = []
+    for key, object_id in [
+        ("areas", area.id),
+        ("devices", device.id),
+        ("entities", entity.id),
+        ("entities", "removed_object"),
+    ]:
+        helper = registry.async_get_or_create(
+            "text",
+            "entity_id_manager",
+            f"{entry.entry_id}_{key}_{object_id}",
+            config_entry=entry,
+            suggested_object_id=f"entity_id_suffix_{key}",
+        )
+        owned.append(helper)
+        hass.states.async_set(helper.entity_id, "saved_segment")
+    owned[0] = registry.async_update_entity(
+        owned[0].entity_id, new_entity_id="text.my_renamed_segment_helper"
+    )
+    registry.async_update_entity(owned[1].entity_id, disabled_by=er.RegistryEntryDisabler.USER)
+
+    # Similar names and IDs do not establish ownership of an entity.
+    unrelated = [
+        registry.async_get_or_create(
+            "text", "demo", f"{entry.entry_id}_entities_demo", config_entry=entry
+        ),
+        registry.async_get_or_create(
+            "sensor",
+            "entity_id_manager",
+            f"{entry.entry_id}_entities_sensor",
+            config_entry=entry,
+        ),
+        registry.async_get_or_create("text", "entity_id_manager", "another_entry_entities_other"),
+        registry.async_get_or_create(
+            "text", "entity_id_manager", "future_feature", config_entry=entry
+        ),
+    ]
+    for item in unrelated:
+        hass.states.async_set(item.entity_id, "keep")
+    original_options = deepcopy(dict(entry.options))
+    original_data = {
+        "reviewed_objects": {"areas": [area.id], "devices": [device.id], "entities": [entity.id]},
+        "fallback_suffixes": {entity.id: "original_suffix"},
+    }
+    hass.config_entries.async_update_entry(entry, data=original_data)
+    expected_plan = Manager(hass, entry).snapshot()
+    with (
+        patch("custom_components.entity_id_manager.editor.register"),
+        patch("custom_components.entity_id_manager.frontend.async_register", new=AsyncMock()),
+        patch("custom_components.entity_id_manager.frontend.unregister"),
+        patch.object(hass.config_entries, "async_forward_entry_setups", new=AsyncMock()) as forward,
+    ):
+        assert await async_setup_entry(hass, entry)
+        for helper in owned:
+            assert registry.async_get(helper.entity_id) is None
+            assert hass.states.get(helper.entity_id) is None
+        assert registry.async_get(entity.entity_id) == entity
+        for item in unrelated:
+            assert registry.async_get(item.entity_id) == item
+            assert hass.states.get(item.entity_id).state == "keep"
+        assert dict(entry.options) == original_options
+        assert dict(entry.data) == original_data
+        assert hass.data["entity_id_manager"][entry.entry_id].snapshot() == expected_plan
+        forward.assert_not_called()
+        assert await async_unload_entry(hass, entry)
+    await hass.async_stop()
+
+
+@pytest.mark.asyncio
+async def test_setup_and_saved_edits_never_create_text_entities(ctx):
+    from homeassistant import loader
+    from homeassistant.helpers import frame
+
+    from custom_components.entity_id_manager import async_setup_entry, async_unload_entry
+    from custom_components.entity_id_manager.editor import revision, save
+
+    hass, entry, area, device, entity = await ctx()
+    loader.async_setup(hass)
+    frame.async_setup(hass)
+    registry = er.async_get(hass)
+    original_ids = set(registry.entities)
+    with (
+        patch("custom_components.entity_id_manager.editor.register"),
+        patch("custom_components.entity_id_manager.frontend.async_register", new=AsyncMock()),
+        patch("custom_components.entity_id_manager.frontend.unregister"),
+        patch.object(hass.config_entries, "async_forward_entry_setups", new=AsyncMock()) as forward,
+    ):
+        for _ in range(2):
+            assert await async_setup_entry(hass, entry)
+            manager = hass.data["entity_id_manager"][entry.entry_id]
+            await save(hass, manager, revision(entry), {"entities": {entity.id: "updated_segment"}})
+            await hass.async_block_till_done()
+            assert entry.options["entities"][entity.id] == "updated_segment"
+            assert set(registry.entities) == original_ids
+            assert await async_unload_entry(hass, entry)
+            assert manager.unsub is None
+        forward.assert_not_called()
+    await hass.async_stop()
+
+
+@pytest.mark.asyncio
+async def test_failed_setup_preserves_legacy_entities_and_mappings(ctx):
+    from homeassistant import loader
+    from homeassistant.helpers import frame
+
+    from custom_components.entity_id_manager import async_setup_entry
+
+    hass, entry, area, device, entity = await ctx()
+    loader.async_setup(hass)
+    frame.async_setup(hass)
+    registry = er.async_get(hass)
+    helper = registry.async_get_or_create(
+        "text",
+        "entity_id_manager",
+        f"{entry.entry_id}_entities_{entity.id}",
+        config_entry=entry,
+    )
+    original_options = deepcopy(dict(entry.options))
+    with (
+        patch("custom_components.entity_id_manager.editor.register"),
+        patch(
+            "custom_components.entity_id_manager.frontend.async_register",
+            new=AsyncMock(side_effect=RuntimeError("panel unavailable")),
+        ),
+        patch("custom_components.entity_id_manager.frontend.unregister"),
+    ):
+        with pytest.raises(RuntimeError, match="panel unavailable"):
+            await async_setup_entry(hass, entry)
+    assert registry.async_get(helper.entity_id) == helper
+    assert dict(entry.options) == original_options
+    assert entry.entry_id not in hass.data["entity_id_manager"]
     await hass.async_stop()
 
 
@@ -343,28 +489,42 @@ async def test_real_integration_setup_and_options(tmp_path, monkeypatch):
         for e in er.async_get(hass).entities.values()
         if e.platform == "entity_id_manager" and e.domain == "text"
     ]
-    assert len(texts) == 1
-    text_id = texts[0].entity_id
-    assert hass.states.get(text_id).state == "bathroom"
-    await hass.services.async_call(
-        "text", "set_value", {"entity_id": text_id, "value": "washroom"}, blocking=True
-    )
+    assert texts == []
+    from custom_components.entity_id_manager.editor import revision, save
+
+    manager = hass.data["entity_id_manager"][entry.entry_id]
+    await save(hass, manager, revision(entry), {"areas": {area.id: "washroom"}})
     await hass.async_block_till_done()
     assert entry.options["areas"][area.id] == "washroom"
-    assert hass.states.get(text_id).state == "washroom"
-    assert hass.data["entity_id_manager"][entry.entry_id].snapshot() == []
+    assert manager.snapshot() == []
     select_flow = OptionsFlow()
     select_flow.hass = hass
     select_flow.handler = entry.entry_id
     selection = await select_flow.async_step_area()
     control = next(iter(selection["data_schema"].schema.values()))
     assert control.config["options"][0]["label"] == "Ванная (washroom)"
-    await hass.services.async_call(
-        "text", "set_value", {"entity_id": text_id, "value": ""}, blocking=True
+    # Upgrade an existing installation through a real integration reload.
+    registry = er.async_get(hass)
+    legacy = registry.async_get_or_create(
+        "text",
+        "entity_id_manager",
+        f"{entry.entry_id}_areas_{area.id}",
+        config_entry=entry,
+        suggested_object_id="entity_id_suffix_legacy",
     )
+    hass.states.async_set(legacy.entity_id, "washroom")
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert registry.async_get(legacy.entity_id) is None
+    assert hass.states.get(legacy.entity_id) is None
+    assert entry.options["areas"][area.id] == "washroom"
+    manager = hass.data["entity_id_manager"][entry.entry_id]
+    await save(hass, manager, revision(entry), {"areas": {area.id: ""}})
     await hass.async_block_till_done()
     assert area.id not in entry.options["areas"]
-    assert hass.states.get(text_id).state == ""
+    assert not any(
+        e.platform == "entity_id_manager" and e.domain == "text" for e in registry.entities.values()
+    )
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert not async_panel_exists(hass, "entity-id-manager")
     await hass.async_stop()

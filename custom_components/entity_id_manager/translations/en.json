@@ -73,18 +73,5 @@
     "abort": {
       "no_changes": "No entities need renaming."
     }
-  },
-  "entity": {
-    "text": {
-      "area": {
-        "name": "Area ID segment: {object}"
-      },
-      "device": {
-        "name": "Device ID segment: {object}"
-      },
-      "entity": {
-        "name": "Entity ID suffix: {object}"
-      }
-    }
   }
 }

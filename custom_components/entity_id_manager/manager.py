@@ -116,9 +116,18 @@ class Manager:
                     raise HomeAssistantError(
                         "Preview changed during backup. No renames were applied. Open a new preview."
                     )
-            references = await ReferenceUpdate(
-                self.hass, {row.old: row.new for row in selected}
-            ).prepare()
+            try:
+                references = await ReferenceUpdate(
+                    self.hass, {row.old: row.new for row in selected}
+                ).prepare()
+            except HomeAssistantError:
+                raise
+            except Exception as err:
+                logging.getLogger(__name__).exception("Reference update preparation failed")
+                raise HomeAssistantError(
+                    "Reference update preparation failed; no renames were applied: "
+                    f"{type(err).__name__}: {err}"
+                ) from err
             applied = []
             try:
                 await references.stage_files()

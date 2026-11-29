@@ -500,7 +500,10 @@ class ReferenceUpdate:
             )
         person = self.hass.data.get("person")
         if person:
-            collection = person[1]
+            # HA 2026.11 stores PersonData instead of the legacy tuple.
+            collection = getattr(person, "storage_collection", None)
+            if collection is None:
+                collection = person[1]
             for item in collection.async_items():
 
                 def read_person(person_id=item["id"]):

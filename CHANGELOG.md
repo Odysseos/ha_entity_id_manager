@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.5
+
+- Fix reference preparation when the person integration uses PersonData on newer Home Assistant versions; retain legacy tuple support.
+- Report preparation failures before any rename and expose unexpected apply exception details instead of Unknown error, retaining full tracebacks in the HA log.
+- Test both person data layouts, reference apply/rollback, and failure reporting before mutations.
+
 ## 0.15.4
 
 - Fix editor loading on Home Assistant 2026.11 after removal of async_get_unprefixed_name.

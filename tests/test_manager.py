@@ -891,9 +891,11 @@ automation:
 
 
 @pytest.mark.asyncio
-async def test_runtime_area_person_energy_references_and_rollback(ctx):
+@pytest.mark.parametrize("person_layout", ["legacy", "native"])
+async def test_runtime_area_person_energy_references_and_rollback(ctx, person_layout):
     import logging
 
+    from homeassistant.components import person as person_component
     from homeassistant.components.energy.data import async_get_manager
     from homeassistant.components.person import PersonStorageCollection
     from homeassistant.helpers import collection
@@ -913,7 +915,13 @@ async def test_runtime_area_person_energy_references_and_rollback(ctx):
     person = await people.async_create_item(
         {"name": "Example", "device_trackers": ["device_tracker.old"]}
     )
-    hass.data["person"] = (None, people)
+    person_data_type = getattr(person_component, "PersonData", None)
+    if person_layout == "native" and person_data_type is not None:
+        hass.data["person"] = person_data_type(
+            entity_component=None, storage_collection=people, yaml_collection=None
+        )
+    else:
+        hass.data["person"] = (None, people)
     hass.config.components.add("energy")
     energy = await async_get_manager(hass)
     await energy.async_update({"device_consumption": [{"stat_consumption": old}]})

@@ -97,3 +97,40 @@ async def test_preview_revalidated_after_backup():
             await manager.apply([row], backup=True)
         update.assert_not_called()
         registry.return_value.async_update_entity.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_reference_preparation_failure_reports_reason_before_mutations():
+    row = Rename("entity", "sensor.old", "sensor.new")
+    manager = Manager(Mock(), Mock())
+    manager.snapshot = Mock(return_value=[row])
+    failure = TypeError("'PersonData' object is not subscriptable")
+    with (
+        patch("custom_components.entity_id_manager.manager.er.async_get") as registry,
+        patch("custom_components.entity_id_manager.manager.ReferenceUpdate") as update,
+    ):
+        update.return_value.prepare = AsyncMock(side_effect=failure)
+        with pytest.raises(HomeAssistantError, match="no renames were applied: TypeError") as error:
+            await manager.apply([row])
+        assert error.value.__cause__ is failure
+        registry.return_value.async_update_entity.assert_not_called()
+        update.return_value.stage_files.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_websocket_apply_reports_unexpected_exception():
+    from inspect import unwrap
+
+    from custom_components.entity_id_manager.editor import websocket_apply
+
+    connection = Mock()
+    with (
+        patch("custom_components.entity_id_manager.editor.get_manager", return_value=Mock()),
+        patch(
+            "custom_components.entity_id_manager.editor.apply_preview",
+            new=AsyncMock(side_effect=TypeError("API changed")),
+        ),
+    ):
+        await unwrap(websocket_apply)(Mock(), connection, {"id": 17, "rows": [], "backup": False})
+    connection.send_result.assert_not_called()
+    connection.send_error.assert_called_once_with(17, "apply_failed", "TypeError: API changed")

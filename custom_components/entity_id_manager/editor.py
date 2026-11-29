@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 from copy import deepcopy
 
 import probatio as vol
@@ -324,6 +325,9 @@ async def websocket_apply(hass, connection, msg):
         connection.send_error(msg["id"], err.code, str(err))
     except HomeAssistantError as err:
         connection.send_error(msg["id"], "apply_failed", str(err))
+    except Exception as err:
+        logging.getLogger(__name__).exception("Unexpected error applying entity IDs")
+        connection.send_error(msg["id"], "apply_failed", f"{type(err).__name__}: {err}")
 
 
 async def set_automatic(hass, manager, enabled):
